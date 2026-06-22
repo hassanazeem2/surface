@@ -2,7 +2,7 @@
 
 **Attack surface intelligence from the terminal.**
 
-SURFACE is a CLI tool I built on top of [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT) — it runs a fixed set of OSINT checks against a domain, email, or username, prints everything in a readable terminal UI, and spits out a risk score at the end. One command, no AI agent, no browser tab.
+SURFACE is a CLI tool I built on top of [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT) — it runs a fixed set of OSINT checks against a domain, email, username, IP, or phone number, prints everything in a readable terminal UI, and spits out a risk score at the end. One command, no AI agent, no browser tab.
 
 If you've used OpenOSINT before, you know it's powerful but it's also a whole platform — REPL, web UI, MCP server, agent loop, the works. I wanted something simpler: give it a target, get a structured recon report back in ~20 seconds. That's what this is.
 
@@ -21,7 +21,7 @@ SURFACE is my opinionated wrapper around that API. It:
 - scores the findings with a simple risk model (not a vuln scan — just exposure)
 - can save JSON + Markdown reports if you need to hand something off
 
-It's ~480 lines of Python. No database, no config file, no Docker. Just `surface.py`.
+It's a single Python file. No database, no config file, no Docker. Just `surface.py`.
 
 ---
 
@@ -41,6 +41,9 @@ It's ~480 lines of Python. No database, no config file, no Docker. Just `surface
 | `run_github_osint()` | GitHub API | Repos, commits, leaked emails in git history |
 | `run_paste_osint()` | psbdmp.ws | Pastebin dump mentions |
 | `run_dork_osint()` | built-in | Google dork URLs for manual follow-up |
+| `run_shodan_osint()` | Shodan API | Open ports, banners, CVEs (needs key) |
+| `run_abuseipdb_osint()` | AbuseIPDB API | IP abuse confidence score (needs key) |
+| `run_phone_osint()` | phoneinfoga | Carrier, country, line type |
 
 SURFACE imports these directly and orchestrates them. OpenOSINT handles the actual API calls, rate limiting, and output formatting from each tool. SURFACE handles the workflow, the terminal UX, risk scoring, and report export.
 
@@ -58,7 +61,8 @@ Runs in this order:
 2. **DNS** — A/MX/NS/TXT records, SPF/DMARC/DKIM audit
 3. **Subdomains** — Sublist3r enumeration (this is usually the slowest step, ~15–25s)
 4. **IP intel** — resolves the apex IP and looks up geolocation/ASN via ipinfo
-5. **Google dorks** — generates search URLs you can open manually
+5. **Shodan + AbuseIPDB** — optional enrichment when API keys are set
+6. **Google dorks** — generates search URLs you can open manually
 
 ```bash
 python surface.py domain example.com
@@ -86,11 +90,35 @@ python surface.py email admin@example.com
 python surface.py username johndoe
 ```
 
+### `ip` — IP address intelligence
+
+1. **ipinfo** — geolocation, ASN, org
+2. **Shodan** — open ports and CVEs (needs `SHODAN_API_KEY`)
+3. **AbuseIPDB** — abuse reputation score (needs `ABUSEIPDB_API_KEY`)
+4. **Google dorks**
+
+```bash
+python surface.py ip 8.8.8.8
+```
+
+### `phone` — phone number lookup
+
+1. **phoneinfoga** — carrier, country, line type
+2. **Google dorks**
+
+Requires [phoneinfoga](https://github.com/sundowndev/phoneinfoga) installed and on your PATH.
+
+```bash
+python surface.py phone +14155552671
+```
+
 ### `full` — auto-detect and pivot
 
 Figures out what you gave it:
 
-- has `@` → runs email audit
+- looks like an email → runs email audit
+- looks like an IP → runs IP intel
+- looks like a phone number → runs phone lookup
 - has `.` or `/` → runs domain recon, then **pivots** to the first email found in WHOIS and runs email audit on it
 - otherwise → treats it as a username
 
@@ -98,6 +126,37 @@ This is the mode I use most. You throw a domain at it and it follows the trail.
 
 ```bash
 python surface.py full example.com
+```
+
+### `batch` — scan a list of targets
+
+Reads a text file (one target per line, `#` for comments) and runs a scan on each. Saves an individual JSON report per target plus a combined batch summary.
+
+```bash
+python surface.py batch targets.txt
+python surface.py batch targets.txt --scan full --outdir ./reports/
+```
+
+Example `targets.txt`:
+
+```
+# domains
+example.com
+company.io
+
+# emails
+admin@company.io
+
+# IPs
+8.8.8.8
+```
+
+### Interactive menu
+
+Run with no arguments and you get a simple numbered menu — pick a mode, enter a target, done.
+
+```bash
+python surface.py
 ```
 
 ---
@@ -132,6 +191,12 @@ export IPINFO_TOKEN=your_token      # https://ipinfo.io/signup
 
 # GitHub scans — avoids anonymous API rate limits
 export GITHUB_TOKEN=your_token      # https://github.com/settings/tokens
+
+# Shodan — open ports/CVEs on resolved IPs (domain + ip modes)
+export SHODAN_API_KEY=your_key      # https://account.shodan.io/
+
+# AbuseIPDB — IP abuse reputation (domain + ip modes)
+export ABUSEIPDB_API_KEY=your_key   # https://www.abuseipdb.com/account/api
 ```
 
 Drop those in your `~/.zshrc` if you don't want to export them every session.
@@ -142,22 +207,30 @@ Drop those in your `~/.zshrc` if you don't want to export them every session.
 
 ```bash
 python surface.py <mode> <target> [flags]
+# or just:
+python surface.py
 ```
 
 ### Examples
 
 ```bash
+# interactive menu
+python surface.py
+
 # quick domain check
 python surface.py domain example.com
 
+# IP lookup with Shodan/AbuseIPDB (if keys set)
+python surface.py ip 1.1.1.1 --save
+
+# pipe JSON to another tool
+python surface.py domain example.com --json --quiet
+
+# batch scan, auto-detect each target type
+python surface.py batch targets.txt --outdir ./reports/
+
 # email audit with saved report
 python surface.py email admin@company.com --save --markdown
-
-# username trace, no banner
-python surface.py username johndoe --quiet
-
-# full investigation, save to ./reports/
-python surface.py full company.com --save --markdown --outdir ./reports/
 ```
 
 ### Flags
@@ -166,6 +239,8 @@ python surface.py full company.com --save --markdown --outdir ./reports/
 |---|---|
 | `--save` | Write results to a timestamped JSON file |
 | `--markdown` | Also write a Markdown report (turns on `--save` too) |
+| `--json` | Print structured JSON to stdout (good for scripting) |
+| `--scan MODE` | Batch only: force `domain`, `email`, `username`, `ip`, `phone`, `full`, or `auto` |
 | `--outdir DIR` | Where to save reports (default: current directory) |
 | `--quiet` | Skip the ASCII banner |
 | `--no-color` | Plain text output, no ANSI colors |
@@ -200,9 +275,11 @@ Some things that bump the score:
 - DNS email security misconfigs (+20)
 - large subdomain count (+8 to +15)
 - email/username showing up in paste dumps (+15 to +20)
-- high platform footprint on Holehe/Sherlock (+10 to +20)
+- Shodan vulnerabilities or high abuse scores on IPs (+10 to +25)
 
 The breakdown prints every contributing factor so you can see exactly what moved the needle.
+
+Saved JSON reports now include the full risk object (`score`, `grade`, `findings`) alongside scan sections.
 
 ---
 
@@ -212,12 +289,16 @@ Everything lives in `surface.py`:
 
 ```
 surface.py
-├── scan_domain_surface()     WHOIS → DNS → Subdomains → IP → Dorks
+├── scan_domain_surface()     WHOIS → DNS → Subdomains → IP → Shodan/AbuseIPDB → Dorks
 ├── scan_email_surface()      Holehe → HIBP → Pastes → Dorks
 ├── scan_username_surface()   Sherlock → GitHub → Pastes → Dorks
+├── scan_ip_surface()         ipinfo → Shodan/AbuseIPDB → Dorks
+├── scan_phone_surface()      phoneinfoga → Dorks
 ├── scan_full()               auto-detect target type + pivot on WHOIS emails
+├── scan_batch()              multi-target file scanning
+├── interactive_menu()        no-arg terminal menu
 ├── RiskScore                 additive scoring engine
-└── Report                    JSON + Markdown export
+└── Report                    JSON + Markdown export (includes risk data)
 ```
 
 OpenOSINT's async tool functions do the heavy lifting. SURFACE just decides which ones to call, in what order, and how to present the output.
@@ -240,7 +321,7 @@ OpenOSINT's async tool functions do the heavy lifting. SURFACE just decides whic
 
 ## What SURFACE is not
 
-- **Not a GUI.** It's terminal-only. No web UI, no interactive menu. Pass args and go.
+- **Not a GUI.** It's terminal-only. No web UI. There is an interactive text menu if you run it with no args.
 - **Not an AI agent.** OpenOSINT has a REPL and web chat if you want that. SURFACE runs a fixed pipeline.
 - **Not a vulnerability scanner.** It maps public exposure, not CVEs or misconfigured services.
 - **Not passive-only.** Holehe, Sherlock, and Sublist3r make active requests to third-party services. Know what you're querying.
@@ -254,9 +335,12 @@ From my machine (your mileage will vary):
 | Mode | Target type | Rough time |
 |---|---|---|
 | `domain` | small domain | 20–30s (Sublist3r is the bottleneck) |
+| `ip` | single address | 5–15s (more with Shodan) |
+| `phone` | single number | 10–30s |
 | `email` | single address | 30–60s (Holehe checks many sites) |
 | `username` | common name | 60–120s (Sherlock is thorough) |
 | `full` | domain with WHOIS email | 45–90s |
+| `batch` | 10 mixed targets | depends on types |
 
 Each step prints its own timing (`[0.5s] ✓`) so you can see what's eating the clock.
 
@@ -276,4 +360,4 @@ Don't use this on targets you don't have permission to investigate. The author i
 
 - Built by [Hassan Azeem](https://hazeem.org) · [GitHub](https://github.com/hassanazeem2)
 - Powered by [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT)
-- v1.0.0
+- v1.1.0
