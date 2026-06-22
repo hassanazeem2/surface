@@ -6,7 +6,7 @@ SURFACE is a CLI tool I built on top of [OpenOSINT](https://github.com/OpenOSINT
 
 If you've used OpenOSINT before, you know it's powerful but it's also a whole platform — REPL, web UI, MCP server, agent loop, the works. I wanted something simpler: give it a target, get a structured recon report back in ~20 seconds. That's what this is.
 
-![SURFACE domain recon on example.com](assets/demo-screenshot.png)
+<img width="2140" height="1676" alt="image" src="https://github.com/user-attachments/assets/be755018-d8a7-4708-a97b-54dbb5408ebb" />
 
 ---
 
