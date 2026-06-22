@@ -1,0 +1,13 @@
+# scan output
+surface_*.json
+surface_*.md
+*.txt
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# os
+.DS_Store

@@ -1,0 +1,279 @@
+# SURFACE
+
+**Attack surface intelligence from the terminal.**
+
+SURFACE is a CLI tool I built on top of [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT) — it runs a fixed set of OSINT checks against a domain, email, or username, prints everything in a readable terminal UI, and spits out a risk score at the end. One command, no AI agent, no browser tab.
+
+If you've used OpenOSINT before, you know it's powerful but it's also a whole platform — REPL, web UI, MCP server, agent loop, the works. I wanted something simpler: give it a target, get a structured recon report back in ~20 seconds. That's what this is.
+
+![SURFACE domain recon on example.com](assets/demo-screenshot.png)
+
+---
+
+## Why this exists
+
+OpenOSINT wraps a bunch of real OSINT tools (Holehe, Sherlock, Sublist3r, HIBP, etc.) behind a clean async Python API. You can call `run_whois_osint()`, `run_dns_osint()`, `run_email_osint()` and so on from your own code without shelling out to a dozen different binaries.
+
+SURFACE is my opinionated wrapper around that API. It:
+
+- chains the right tools together depending on what you're investigating
+- prints results with timing per step so you know what's slow
+- scores the findings with a simple risk model (not a vuln scan — just exposure)
+- can save JSON + Markdown reports if you need to hand something off
+
+It's ~480 lines of Python. No database, no config file, no Docker. Just `surface.py`.
+
+---
+
+## What OpenOSINT actually does here
+
+[OpenOSINT](https://github.com/OpenOSINT/OpenOSINT) is an open-source OSINT framework. Under the hood it integrates tools like:
+
+| OpenOSINT function | What it calls | What you get |
+|---|---|---|
+| `run_whois_osint()` | python-whois | Registrar, dates, nameservers, contact emails |
+| `run_dns_osint()` | dnspython | A/MX/TXT records + SPF/DMARC/DKIM checks |
+| `run_domain_osint()` | Sublist3r | Subdomain enumeration |
+| `run_ip_osint()` | ipinfo.io | Geolocation, ASN, org |
+| `run_email_osint()` | Holehe | Accounts registered to an email across 50+ sites |
+| `run_breach_osint()` | HaveIBeenPwned | Known breach exposure |
+| `run_username_osint()` | Sherlock | Username hits across 300+ platforms |
+| `run_github_osint()` | GitHub API | Repos, commits, leaked emails in git history |
+| `run_paste_osint()` | psbdmp.ws | Pastebin dump mentions |
+| `run_dork_osint()` | built-in | Google dork URLs for manual follow-up |
+
+SURFACE imports these directly and orchestrates them. OpenOSINT handles the actual API calls, rate limiting, and output formatting from each tool. SURFACE handles the workflow, the terminal UX, risk scoring, and report export.
+
+If you want the full OpenOSINT experience — AI agent, interactive REPL, web UI at `localhost:8080` — go use OpenOSINT directly. SURFACE is for when you already know what you want to check and just want the results fast.
+
+---
+
+## Scan modes
+
+### `domain` — full domain recon
+
+Runs in this order:
+
+1. **WHOIS** — registration info, nameservers, any emails in the record
+2. **DNS** — A/MX/NS/TXT records, SPF/DMARC/DKIM audit
+3. **Subdomains** — Sublist3r enumeration (this is usually the slowest step, ~15–25s)
+4. **IP intel** — resolves the apex IP and looks up geolocation/ASN via ipinfo
+5. **Google dorks** — generates search URLs you can open manually
+
+```bash
+python surface.py domain example.com
+```
+
+### `email` — email exposure audit
+
+1. **Holehe** — checks 50+ platforms for accounts tied to the email
+2. **HIBP** — breach database lookup (needs `HIBP_API_KEY`)
+3. **Paste dumps** — searches psbdmp.ws for the email in pastes
+4. **Google dorks**
+
+```bash
+python surface.py email admin@example.com
+```
+
+### `username` — username footprint
+
+1. **Sherlock** — scans 300+ sites for the username
+2. **GitHub deep scan** — repos, activity, emails leaked in commits
+3. **Paste dumps**
+4. **Google dorks**
+
+```bash
+python surface.py username johndoe
+```
+
+### `full` — auto-detect and pivot
+
+Figures out what you gave it:
+
+- has `@` → runs email audit
+- has `.` or `/` → runs domain recon, then **pivots** to the first email found in WHOIS and runs email audit on it
+- otherwise → treats it as a username
+
+This is the mode I use most. You throw a domain at it and it follows the trail.
+
+```bash
+python surface.py full example.com
+```
+
+---
+
+## Install
+
+You need Python 3.11+ and OpenOSINT installed.
+
+```bash
+git clone https://github.com/hassanazeem2/surface.git
+cd surface
+
+pip install openosint holehe sherlock-project sublist3r python-whois dnspython
+```
+
+That's it. One file to run:
+
+```bash
+python surface.py domain example.com
+```
+
+### API keys (optional but worth setting)
+
+Some checks work without keys, others are rate-limited or skipped entirely without them.
+
+```bash
+# Breach checks — without this, email mode skips HIBP entirely
+export HIBP_API_KEY=your_key        # https://haveibeenpwned.com/API/Key
+
+# IP lookups — works without it, but you'll hit rate limits faster
+export IPINFO_TOKEN=your_token      # https://ipinfo.io/signup
+
+# GitHub scans — avoids anonymous API rate limits
+export GITHUB_TOKEN=your_token      # https://github.com/settings/tokens
+```
+
+Drop those in your `~/.zshrc` if you don't want to export them every session.
+
+---
+
+## Usage
+
+```bash
+python surface.py <mode> <target> [flags]
+```
+
+### Examples
+
+```bash
+# quick domain check
+python surface.py domain example.com
+
+# email audit with saved report
+python surface.py email admin@company.com --save --markdown
+
+# username trace, no banner
+python surface.py username johndoe --quiet
+
+# full investigation, save to ./reports/
+python surface.py full company.com --save --markdown --outdir ./reports/
+```
+
+### Flags
+
+| Flag | What it does |
+|---|---|
+| `--save` | Write results to a timestamped JSON file |
+| `--markdown` | Also write a Markdown report (turns on `--save` too) |
+| `--outdir DIR` | Where to save reports (default: current directory) |
+| `--quiet` | Skip the ASCII banner |
+| `--no-color` | Plain text output, no ANSI colors |
+| `--help` | Show all options |
+
+Report files look like:
+
+```
+surface_example_com_20260622_112019.json
+surface_example_com_20260622_112019.md
+```
+
+---
+
+## Risk scoring
+
+At the end of every scan you'll see a **RISK SUMMARY** block. This is not a vulnerability assessment — it's a rough exposure score based on what showed up in public sources.
+
+The scorer is additive. Findings add points, and the total maps to a grade:
+
+| Grade | Score | Meaning |
+|---|---|---|
+| LOW | 0–24 | Not much public exposure |
+| MEDIUM | 25–49 | Worth a closer look |
+| HIGH | 50–79 | Significant footprint |
+| CRITICAL | 80+ | Heavy public exposure |
+
+Some things that bump the score:
+
+- email found in multiple breaches (+15 to +30)
+- permissive SPF like `+all` (+15)
+- DNS email security misconfigs (+20)
+- large subdomain count (+8 to +15)
+- email/username showing up in paste dumps (+15 to +20)
+- high platform footprint on Holehe/Sherlock (+10 to +20)
+
+The breakdown prints every contributing factor so you can see exactly what moved the needle.
+
+---
+
+## How it's structured
+
+Everything lives in `surface.py`:
+
+```
+surface.py
+├── scan_domain_surface()     WHOIS → DNS → Subdomains → IP → Dorks
+├── scan_email_surface()      Holehe → HIBP → Pastes → Dorks
+├── scan_username_surface()   Sherlock → GitHub → Pastes → Dorks
+├── scan_full()               auto-detect target type + pivot on WHOIS emails
+├── RiskScore                 additive scoring engine
+└── Report                    JSON + Markdown export
+```
+
+OpenOSINT's async tool functions do the heavy lifting. SURFACE just decides which ones to call, in what order, and how to present the output.
+
+```
+┌─────────────┐     imports      ┌──────────────────────────────┐
+│  surface.py │ ───────────────► │  OpenOSINT async tool layer  │
+│  (CLI/UX)   │                  │  run_whois_osint()           │
+│             │ ◄─────────────── │  run_dns_osint()             │
+│  RiskScore  │    raw results   │  run_email_osint()          │
+│  Report     │                  │  run_username_osint()  ...   │
+└─────────────┘                  └──────────────────────────────┘
+                                           │
+                                           ▼
+                                 Holehe, Sherlock, Sublist3r,
+                                 HIBP, ipinfo, GitHub API, etc.
+```
+
+---
+
+## What SURFACE is not
+
+- **Not a GUI.** It's terminal-only. No web UI, no interactive menu. Pass args and go.
+- **Not an AI agent.** OpenOSINT has a REPL and web chat if you want that. SURFACE runs a fixed pipeline.
+- **Not a vulnerability scanner.** It maps public exposure, not CVEs or misconfigured services.
+- **Not passive-only.** Holehe, Sherlock, and Sublist3r make active requests to third-party services. Know what you're querying.
+
+---
+
+## Typical run times
+
+From my machine (your mileage will vary):
+
+| Mode | Target type | Rough time |
+|---|---|---|
+| `domain` | small domain | 20–30s (Sublist3r is the bottleneck) |
+| `email` | single address | 30–60s (Holehe checks many sites) |
+| `username` | common name | 60–120s (Sherlock is thorough) |
+| `full` | domain with WHOIS email | 45–90s |
+
+Each step prints its own timing (`[0.5s] ✓`) so you can see what's eating the clock.
+
+---
+
+## Legal
+
+**Authorized use only.**
+
+You're responsible for making sure your use of this tool complies with applicable laws and the terms of service of every platform it queries. SURFACE makes real HTTP requests to third-party APIs and services on your behalf.
+
+Don't use this on targets you don't have permission to investigate. The author is not liable for misuse.
+
+---
+
+## Credits
+
+- Built by [Hassan Azeem](https://hazeem.org) · [GitHub](https://github.com/hassanazeem2)
+- Powered by [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT)
+- v1.0.0
