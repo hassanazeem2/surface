@@ -11,6 +11,7 @@ Usage:
     python surface.py ip <target>              IP intelligence
     python surface.py phone <target>           Phone number lookup
     python surface.py full <target>            All-in-one investigation
+    python surface.py map <target>             Full recon + correlation graph + HTML
     python surface.py batch <file>             Scan multiple targets
     python surface.py --help
 """
@@ -43,7 +44,11 @@ from openosint.tools.search_shodan import run_shodan_osint
 from openosint.tools.search_abuseipdb import run_abuseipdb_osint
 from openosint.tools.generate_dorks import run_dork_osint
 
-VERSION = "1.1.0"
+from graph import build_graph, graph_summary
+from report_html import save_html
+
+VERSION = "2.0.0"
+_EMAIL_FIND_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 _IP_RE = re.compile(r"^(\d{1,3}\.){3}\d{1,3}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -220,6 +225,7 @@ class Report:
             "version": VERSION,
             "sections": {},
             "risk": None,
+            "graph": None,
         }
 
     def add(self, key: str, value: str):
@@ -231,6 +237,10 @@ class Report:
     def set_elapsed(self, seconds: float):
         self.elapsed = seconds
         self.data["elapsed_seconds"] = round(seconds, 1)
+
+    def set_graph(self, graph_dict: dict, mermaid: str = ""):
+        self.data["graph"] = graph_dict
+        self.data["graph_mermaid"] = mermaid
 
     def to_json(self) -> str:
         return json.dumps(self.data, indent=2, default=str)
@@ -260,6 +270,8 @@ class Report:
             ]
         for section_name, content in self.data["sections"].items():
             lines += [f"## {section_name}", "```", content.strip(), "```", ""]
+        if self.data.get("graph_mermaid"):
+            lines += ["## Entity Graph", "```mermaid", self.data["graph_mermaid"], "```", ""]
         with open(fpath, "w") as f:
             f.write("\n".join(lines))
         return str(fpath)
@@ -454,6 +466,44 @@ async def scan_phone_surface(phone: str, report: Report, risk: RiskScore):
     report.add("dorks", dorks)
 
 
+def _collect_emails(report: Report) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for content in report.data["sections"].values():
+        for email in _EMAIL_FIND_RE.findall(content):
+            low = email.lower()
+            if low not in seen and "noreply" not in low:
+                seen.add(low)
+                ordered.append(email)
+    return ordered
+
+
+async def _pivot_emails(emails: list[str], report: Report, risk: RiskScore, limit: int = 3):
+    pivoted = 0
+    for email in emails:
+        if pivoted >= limit:
+            break
+        prefix = f"pivot_{email.replace('@', '_at_')}_"
+        if any(k.startswith(prefix) for k in report.data["sections"]):
+            continue
+        separator()
+        print(f"\n  {teal('►')} {bold('Pivoting to email:')} {email}")
+        section(f"EMAIL PIVOT  ·  {email}")
+        accounts = await run_timed(
+            f"Account enumeration ({email})", run_email_osint(email)
+        )
+        result_block(accounts)
+        report.add(f"{prefix}accounts", accounts)
+        if os.environ.get("HIBP_API_KEY"):
+            breaches = await run_timed(f"Breach check ({email})", run_breach_osint(email))
+            result_block(breaches)
+            report.add(f"{prefix}breaches", breaches)
+            breach_count = breaches.count("[+]")
+            if breach_count > 0:
+                risk.add(15, f"Pivot email {email} found in {breach_count} breach(es)")
+        pivoted += 1
+
+
 async def scan_full(target: str, report: Report, risk: RiskScore):
     kind = detect_target_type(target)
     if kind == "email":
@@ -464,14 +514,37 @@ async def scan_full(target: str, report: Report, risk: RiskScore):
         await scan_phone_surface(target, report, risk)
     elif kind == "domain":
         await scan_domain_surface(target, report, risk)
-        whois_result = report.data["sections"].get("whois", "")
-        emails_found = re.findall(r"[\w.+-]+@[\w.-]+\.\w+", whois_result)
+        emails_found = _collect_emails(report)
         if emails_found:
             separator()
             print(f"\n  {teal('►')} {bold('Pivoting to WHOIS email:')} {emails_found[0]}")
             await scan_email_surface(emails_found[0], report, risk)
     else:
         await scan_username_surface(target, report, risk)
+
+
+async def scan_map(target: str, report: Report, risk: RiskScore):
+    """Full investigation with multi-email pivots, then build correlation graph."""
+    section(f"ATTACK SURFACE MAP  ·  {target}")
+    await scan_full(target, report, risk)
+
+    all_emails = _collect_emails(report)
+    already = {target.lower()} if "@" in target else set()
+    extra = [e for e in all_emails if e.lower() not in already]
+    if extra:
+        await _pivot_emails(extra, report, risk, limit=2)
+
+    graph = build_graph(target, report.data["sections"])
+    report.set_graph(graph.to_dict(), graph.to_mermaid())
+
+    section("CORRELATION GRAPH")
+    print(f"\n  {white(graph_summary(graph))}")
+    by_type: dict[str, int] = {}
+    for node in graph.to_dict()["nodes"]:
+        by_type[node["type"]] = by_type.get(node["type"], 0) + 1
+    if by_type:
+        print(f"  {dim('Entities:')} {dim(', '.join(f'{v} {k}' for k, v in sorted(by_type.items())))}")
+    print(f"  {dim('Relationships:')} {white(str(len(graph.to_dict()['links'])))}\n")
 
 
 SCAN_DISPATCH = {
@@ -481,6 +554,7 @@ SCAN_DISPATCH = {
     "ip": scan_ip_surface,
     "phone": scan_phone_surface,
     "full": scan_full,
+    "map": scan_map,
 }
 
 
@@ -556,7 +630,8 @@ MENU = """
   {teal}4){reset}  IP lookup
   {teal}5){reset}  Phone lookup
   {teal}6){reset}  Full investigation (auto-detect)
-  {teal}7){reset}  Batch scan from file
+  {teal}7){reset}  Attack surface map (graph + HTML)
+  {teal}8){reset}  Batch scan from file
   {teal}0){reset}  Exit
 """
 
@@ -573,10 +648,11 @@ def interactive_menu() -> tuple[str, str] | None:
         "4": "ip",
         "5": "phone",
         "6": "full",
+        "7": "map",
     }
     if choice == "0":
         return None
-    if choice == "7":
+    if choice == "8":
         path = input(f"  {dim('Targets file:')} ").strip()
         if not path:
             print(f"  {red('No file given.')}")
@@ -615,6 +691,7 @@ Modes:
   ip         ipinfo, optional Shodan/AbuseIPDB, dorks
   phone      phoneinfoga, dorks
   full       Auto-detect target type + pivot on WHOIS emails
+  map        Full recon + multi-email pivots + correlation graph + HTML
   batch      Scan every target in a file (one JSON report each)
 
 Environment variables:
@@ -629,20 +706,26 @@ Examples:
   python surface.py domain example.com
   python surface.py ip 8.8.8.8 --save
   python surface.py batch targets.txt --scan auto --outdir ./reports/
-  python surface.py full company.com --json --save
+  python surface.py map company.com
+  python surface.py full company.com --html --save
         """,
     )
 
     parser.add_argument(
         "mode",
-        choices=["domain", "email", "username", "ip", "phone", "full", "batch"],
+        choices=["domain", "email", "username", "ip", "phone", "full", "map", "batch"],
         help="Scan mode (omit for interactive menu)",
     )
     parser.add_argument("target", help="Target to investigate, or file path for batch mode")
-    parser.add_argument("--scan", default="auto", choices=["auto", "domain", "email", "username", "ip", "phone", "full"],
+    parser.add_argument("--scan", default="auto",
+                        choices=["auto", "domain", "email", "username", "ip", "phone", "full", "map"],
                         help="Per-target scan mode for batch (default: auto-detect)")
     parser.add_argument("--save", action="store_true", help="Save results to JSON report")
     parser.add_argument("--markdown", action="store_true", help="Also save Markdown (implies --save)")
+    parser.add_argument("--html", action="store_true",
+                        help="Save interactive HTML report with entity graph")
+    parser.add_argument("--graph", action="store_true",
+                        help="Build correlation graph (auto-enabled for map mode)")
     parser.add_argument("--json", action="store_true", dest="json_out",
                         help="Print structured JSON to stdout")
     parser.add_argument("--outdir", default=".", metavar="DIR", help="Report output directory")
@@ -685,10 +768,27 @@ Examples:
     report.set_risk(risk)
     report.set_elapsed(elapsed)
 
+    want_graph = args.graph or args.mode == "map"
+    if want_graph and args.mode != "map":
+        graph = build_graph(args.target, report.data["sections"])
+        report.set_graph(graph.to_dict(), graph.to_mermaid())
+        if not args.json_out:
+            section("CORRELATION GRAPH")
+            print(f"\n  {white(graph_summary(graph))}\n")
+
     if not args.json_out:
         risk.render()
         separator()
         print(f"\n  {dim('Scan completed in')} {white(f'{elapsed:.1f}s')}\n")
+
+    want_html = args.html or args.mode == "map"
+    if want_html:
+        if not report.data.get("graph"):
+            graph = build_graph(args.target, report.data["sections"])
+            report.set_graph(graph.to_dict(), graph.to_mermaid())
+        Path(args.outdir).mkdir(parents=True, exist_ok=True)
+        if not (args.save or args.markdown):
+            args.save = True
 
     if args.save or args.markdown:
         Path(args.outdir).mkdir(parents=True, exist_ok=True)
@@ -699,8 +799,17 @@ Examples:
             mpath = report.save_markdown(args.outdir)
             if not args.json_out:
                 print(f"  {teal('MD')}    {dim(mpath)}")
+        if want_html and report.data.get("graph"):
+            hpath = save_html(
+                report.data,
+                report.data["graph"],
+                report.data.get("graph_mermaid", ""),
+                args.outdir,
+            )
             if not args.json_out:
-                print()
+                print(f"  {teal('HTML')}  {dim(hpath)}")
+        if not args.json_out:
+            print()
 
     if args.json_out:
         print(report.to_json())

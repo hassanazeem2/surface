@@ -21,7 +21,7 @@ SURFACE is my opinionated wrapper around that API. It:
 - scores the findings with a simple risk model (not a vuln scan — just exposure)
 - can save JSON + Markdown reports if you need to hand something off
 
-It's a single Python file. No database, no config file, no Docker. Just `surface.py`.
+It's a small Python project — `surface.py`, `graph.py`, and `report_html.py`. No database, no config file, no Docker.
 
 ---
 
@@ -159,6 +159,22 @@ Run with no arguments and you get a simple numbered menu — pick a mode, enter 
 python surface.py
 ```
 
+### `map` — attack surface map (v2.0)
+
+The headline feature. Runs a full investigation, pivots on up to 2 additional emails discovered in WHOIS/GitHub output, builds an **entity correlation graph** linking domains → IPs → emails → breaches → platform accounts, and exports an **interactive HTML report** with a draggable D3 graph.
+
+```bash
+python surface.py map example.com
+```
+
+Also available as flags on any mode:
+
+```bash
+python surface.py full company.com --graph --html --save
+```
+
+The HTML report is a single self-contained file — risk score, entity graph, and all scan sections. Open it in any browser.
+
 ---
 
 ## Install
@@ -231,6 +247,9 @@ python surface.py batch targets.txt --outdir ./reports/
 
 # email audit with saved report
 python surface.py email admin@company.com --save --markdown
+
+# attack surface map — graph + HTML report
+python surface.py map example.com
 ```
 
 ### Flags
@@ -240,7 +259,9 @@ python surface.py email admin@company.com --save --markdown
 | `--save` | Write results to a timestamped JSON file |
 | `--markdown` | Also write a Markdown report (turns on `--save` too) |
 | `--json` | Print structured JSON to stdout (good for scripting) |
-| `--scan MODE` | Batch only: force `domain`, `email`, `username`, `ip`, `phone`, `full`, or `auto` |
+| `--html` | Save interactive HTML report with D3 entity graph |
+| `--graph` | Build correlation graph and include in JSON/Markdown |
+| `--scan MODE` | Batch only: force scan mode or `auto` |
 | `--outdir DIR` | Where to save reports (default: current directory) |
 | `--quiet` | Skip the ASCII banner |
 | `--no-color` | Plain text output, no ANSI colors |
@@ -294,11 +315,15 @@ surface.py
 ├── scan_username_surface()   Sherlock → GitHub → Pastes → Dorks
 ├── scan_ip_surface()         ipinfo → Shodan/AbuseIPDB → Dorks
 ├── scan_phone_surface()      phoneinfoga → Dorks
+├── scan_map()                full recon + email pivots + correlation graph
 ├── scan_full()               auto-detect target type + pivot on WHOIS emails
 ├── scan_batch()              multi-target file scanning
 ├── interactive_menu()        no-arg terminal menu
 ├── RiskScore                 additive scoring engine
-└── Report                    JSON + Markdown export (includes risk data)
+└── Report                    JSON + Markdown + graph export
+
+graph.py                        OpenOSINT extractor → EntityGraph builder
+report_html.py                  self-contained interactive HTML reports (D3)
 ```
 
 OpenOSINT's async tool functions do the heavy lifting. SURFACE just decides which ones to call, in what order, and how to present the output.
@@ -340,6 +365,7 @@ From my machine (your mileage will vary):
 | `email` | single address | 30–60s (Holehe checks many sites) |
 | `username` | common name | 60–120s (Sherlock is thorough) |
 | `full` | domain with WHOIS email | 45–90s |
+| `map` | domain + graph + HTML | 60–120s |
 | `batch` | 10 mixed targets | depends on types |
 
 Each step prints its own timing (`[0.5s] ✓`) so you can see what's eating the clock.
@@ -360,4 +386,4 @@ Don't use this on targets you don't have permission to investigate. The author i
 
 - Built by [Hassan Azeem](https://hazeem.org) · [GitHub](https://github.com/hassanazeem2)
 - Powered by [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT)
-- v1.1.0
+- v2.0.0
