@@ -21,7 +21,13 @@ SURFACE is my opinionated wrapper around that API. It:
 - scores the findings with a simple risk model (not a vuln scan — just exposure)
 - can save JSON + Markdown reports if you need to hand something off
 
-It's a small Python project — `surface.py`, `graph.py`, and `report_html.py`. No database, no config file, no Docker.
+It's a modular Python project — `surface/` package, `graph.py`, `report_html.py`, SQLite history. No Docker required.
+
+**v2.1 highlights:**
+- **`org` mode** — domain recon + sweep of 13 common corporate email prefixes
+- **`watch` mode** — continuous monitoring with automatic diff alerts
+- **`history` / `diff`** — SQLite scan history, compare any two past scans
+- **`--profile quick|standard|deep`** — control scan depth and speed
 
 ---
 
@@ -175,6 +181,48 @@ python surface.py full company.com --graph --html --save
 
 The HTML report is a single self-contained file — risk score, entity graph, and all scan sections. Open it in any browser.
 
+### `org` — organization email sweep (v2.1)
+
+Domain recon plus automated checks on common corporate inboxes: `admin@`, `info@`, `security@`, `hr@`, etc. Finds which addresses are in breach databases or registered on public platforms.
+
+```bash
+python surface.py org company.com --profile standard
+```
+
+### `watch` — continuous monitoring (v2.1)
+
+Re-runs scans on an interval, stores every result in SQLite (`~/.surface/history.db`), and prints a diff when anything changes — new subdomains, new breaches, risk score shifts.
+
+```bash
+python surface.py watch example.com --interval 6h --profile quick
+python surface.py watch company.com --mode full --interval 1d --runs 7
+```
+
+### `history` and `diff` — scan timeline (v2.1)
+
+Every scan is saved locally. List past runs or compare two by ID.
+
+```bash
+python surface.py history
+python surface.py history --target example.com
+python surface.py diff 12 15
+```
+
+### Scan profiles (v2.1)
+
+Use `--profile` to control depth vs speed:
+
+| Profile | What runs | Best for |
+|---------|-----------|----------|
+| `quick` | WHOIS + DNS + IP only | Fast checks, watch mode |
+| `standard` | Full module chain (default) | Day-to-day recon |
+| `deep` | Everything + 5 email pivots + auto graph | Investigations |
+
+```bash
+python surface.py domain example.com --profile quick
+python surface.py map company.com --profile deep
+```
+
 ---
 
 ## Install
@@ -185,7 +233,7 @@ You need Python 3.11+ and OpenOSINT installed.
 git clone https://github.com/hassanazeem2/surface.git
 cd surface
 
-pip install openosint holehe sherlock-project sublist3r python-whois dnspython
+pip install -r requirements.txt
 ```
 
 That's it. One file to run:
@@ -309,21 +357,20 @@ Saved JSON reports now include the full risk object (`score`, `grade`, `findings
 Everything lives in `surface.py`:
 
 ```
-surface.py
-├── scan_domain_surface()     WHOIS → DNS → Subdomains → IP → Shodan/AbuseIPDB → Dorks
-├── scan_email_surface()      Holehe → HIBP → Pastes → Dorks
-├── scan_username_surface()   Sherlock → GitHub → Pastes → Dorks
-├── scan_ip_surface()         ipinfo → Shodan/AbuseIPDB → Dorks
-├── scan_phone_surface()      phoneinfoga → Dorks
-├── scan_map()                full recon + email pivots + correlation graph
-├── scan_full()               auto-detect target type + pivot on WHOIS emails
-├── scan_batch()              multi-target file scanning
-├── interactive_menu()        no-arg terminal menu
-├── RiskScore                 additive scoring engine
-└── Report                    JSON + Markdown + graph export
+surface/
+├── cli.py           argparse, menu, command dispatch
+├── scanners.py      all scan modules + org sweep
+├── profiles.py      quick / standard / deep profiles
+├── history.py       SQLite store + diff engine
+├── watch.py         continuous monitoring loop
+├── report.py        JSON / Markdown export
+├── risk.py          additive risk scoring
+├── targets.py       target detection + email extraction
+└── ui.py            terminal colors + output helpers
 
-graph.py                        OpenOSINT extractor → EntityGraph builder
-report_html.py                  self-contained interactive HTML reports (D3)
+graph.py             OpenOSINT extractors → EntityGraph
+report_html.py       self-contained D3 HTML reports
+surface.py           backward-compatible entry point
 ```
 
 OpenOSINT's async tool functions do the heavy lifting. SURFACE just decides which ones to call, in what order, and how to present the output.
@@ -386,4 +433,4 @@ Don't use this on targets you don't have permission to investigate. The author i
 
 - Built by [Hassan Azeem](https://hazeem.org) · [GitHub](https://github.com/hassanazeem2)
 - Powered by [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT)
-- v2.0.0
+- v2.1.0

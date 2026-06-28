@@ -12,7 +12,6 @@ from openosint.correlation import Entity, EntityGraph, EntityType, Relationship,
 from openosint.extractors import EXTRACTOR_REGISTRY
 from openosint.pivot import _detect_entity_type
 
-# SURFACE report section key → OpenOSINT extractor registry key
 SECTION_TOOL_MAP: dict[str, str] = {
     "whois": "search_whois",
     "dns": "search_dns",
@@ -24,9 +23,20 @@ SECTION_TOOL_MAP: dict[str, str] = {
     "breaches": "search_breach",
     "platforms": "search_username",
     "github": "search_github",
+    "pastes": "search_paste",
 }
 
 _EMAIL_FIND_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
+
+
+def _tool_for_section(section_key: str) -> str | None:
+    if section_key in SECTION_TOOL_MAP:
+        return SECTION_TOOL_MAP[section_key]
+    if section_key.endswith("_accounts"):
+        return "search_email"
+    if section_key.endswith("_breaches"):
+        return "search_breach"
+    return None
 
 
 def _primary_email(target: str, sections: dict[str, str]) -> str | None:
@@ -37,8 +47,16 @@ def _primary_email(target: str, sections: dict[str, str]) -> str | None:
     return found[0] if found else None
 
 
+def _domain_from_target(target: str, sections: dict[str, str]) -> str:
+    if "@" not in target and "." in target:
+        return target.strip().lower()
+    whois = sections.get("whois", "")
+    m = re.search(r"\[+\] Domain:\s*(\S+)", whois, re.IGNORECASE)
+    return m.group(1).lower() if m else target
+
+
 def _seed_for_section(section_key: str, target: str, sections: dict[str, str]) -> Entity:
-    if section_key in ("email_accounts", "breaches"):
+    if section_key in ("email_accounts", "breaches", "pastes"):
         email = _primary_email(target, sections)
         if email:
             return make_entity(EntityType.EMAIL, email, 1.0, "surface")
@@ -49,17 +67,31 @@ def _seed_for_section(section_key: str, target: str, sections: dict[str, str]) -
 
 
 def _email_from_pivot_key(section_key: str) -> str | None:
-    if not section_key.startswith("pivot_"):
+    if section_key.startswith("pivot_"):
+        body = section_key[6:]
+        for suffix in ("_accounts", "_breaches"):
+            if body.endswith(suffix):
+                return body[: -len(suffix)].replace("_at_", "@")
+    if section_key.startswith("org_") and (section_key.endswith("_accounts") or section_key.endswith("_breaches")):
+        prefix = section_key[4:].rsplit("_", 1)[0]
+        return None  # handled separately with domain
+    return None
+
+
+def _org_email_from_section(section_key: str, target: str, sections: dict[str, str]) -> str | None:
+    if not section_key.startswith("org_"):
         return None
-    body = section_key[6:]
-    for suffix in ("_accounts", "_breaches"):
-        if body.endswith(suffix):
-            return body[: -len(suffix)].replace("_at_", "@")
+    domain = _domain_from_target(target, sections)
+    if section_key.endswith("_accounts"):
+        prefix = section_key[4:-9]
+        return f"{prefix}@{domain}"
+    if section_key.endswith("_breaches"):
+        prefix = section_key[4:-9]
+        return f"{prefix}@{domain}"
     return None
 
 
 def build_graph(target: str, sections: dict[str, str]) -> EntityGraph:
-    """Parse all scan sections and return a deduplicated entity graph."""
     graph = EntityGraph()
     root = _detect_entity_type(target)
     graph.add_entity(root)
@@ -68,25 +100,20 @@ def build_graph(target: str, sections: dict[str, str]) -> EntityGraph:
         if not raw or not raw.strip():
             continue
 
-        tool = SECTION_TOOL_MAP.get(section_key)
-        pivot_email = _email_from_pivot_key(section_key)
+        tool = _tool_for_section(section_key)
         if not tool:
-            if section_key.endswith("_accounts"):
-                tool = "search_email"
-            elif section_key.endswith("_breaches"):
-                tool = "search_breach"
-            else:
-                continue
+            continue
 
         extractor = EXTRACTOR_REGISTRY.get(tool)
         if not extractor:
             continue
 
-        if pivot_email:
-            seed = make_entity(EntityType.EMAIL, pivot_email, 1.0, "surface")
-        else:
-            seed = _seed_for_section(section_key, target, sections)
-
+        pivot_email = _email_from_pivot_key(section_key) or _org_email_from_section(section_key, target, sections)
+        seed = (
+            make_entity(EntityType.EMAIL, pivot_email, 1.0, "surface")
+            if pivot_email
+            else _seed_for_section(section_key, target, sections)
+        )
         graph.add_entity(seed)
 
         try:
@@ -97,12 +124,10 @@ def build_graph(target: str, sections: dict[str, str]) -> EntityGraph:
         for entity in entities:
             graph.add_entity(entity)
         for rel in rels:
-            canonical_src = graph.add_entity(rel.source)
-            canonical_tgt = graph.add_entity(rel.target)
             graph.add_relationship(
                 Relationship(
-                    canonical_src,
-                    canonical_tgt,
+                    graph.add_entity(rel.source),
+                    graph.add_entity(rel.target),
                     rel.kind,
                     rel.source_tool,
                     rel.confidence,

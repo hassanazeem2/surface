@@ -1,0 +1,6 @@
+openosint>=2.23.0
+holehe>=1.61
+sherlock-project>=0.16.0
+sublist3r>=1.0
+python-whois>=0.9.6
+dnspython>=2.8.0

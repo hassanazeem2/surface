@@ -1,0 +1,11 @@
+# SURFACE batch scan example
+# One target per line. Lines starting with # are ignored.
+
+# domains
+example.com
+
+# IPs
+8.8.8.8
+
+# emails (uncomment to scan)
+# admin@example.com

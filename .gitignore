@@ -1,13 +1,20 @@
 # scan output
 surface_*.json
 surface_*.md
-*.txt
+surface_*.html
 
 # python
 __pycache__/
 *.pyc
 .venv/
 venv/
+surface/__pycache__/
+
+# local history db
+.surface/
 
 # os
 .DS_Store
+
+# don't ignore examples
+!examples/*.txt

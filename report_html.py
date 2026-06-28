@@ -43,8 +43,8 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
     grade = risk.get("grade", "LOW")
     score = risk.get("score", 0)
     summary = _esc(risk.get("summary", ""))
-    elapsed = report_data.get("elapsed_seconds", "—")
-    risk_color = RISK_COLORS.get(grade, "#00c8b4")
+    profile = _esc(report_data.get("profile", "standard"))
+    diff = report_data.get("diff")
 
     sections_html = []
     for name, content in report_data.get("sections", {}).items():
@@ -55,9 +55,28 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
 </details>"""
         )
 
+    elapsed = report_data.get("elapsed_seconds", "—")
+    risk_color = RISK_COLORS.get(grade, "#00c8b4")
+
     findings_html = ""
     for f in risk.get("findings", []):
         findings_html += f"<li>{_esc(f)}</li>"
+
+    diff_html = ""
+    if diff:
+        diff_items = ""
+        for f in diff.get("added_findings", [])[:10]:
+            diff_items += f"<li class='added'>+ {_esc(f)}</li>"
+        for f in diff.get("removed_findings", [])[:10]:
+            diff_items += f"<li class='removed'>- {_esc(f)}</li>"
+        delta = diff.get("risk_delta", 0)
+        diff_html = (
+            f"<div class='diff-card'><h3>Changes since last scan</h3>"
+            f"<p>Risk {diff.get('old_risk', 0)} → {diff.get('new_risk', 0)} "
+            f"({'+' if delta > 0 else ''}{delta}) · "
+            f"+{diff.get('added', 0)} new · -{diff.get('removed', 0)} gone</p>"
+            f"<ul>{diff_items}</ul></div>"
+        )
 
     graph_json = json.dumps(graph_dict)
     nodes = graph_dict.get("nodes", [])
@@ -171,6 +190,17 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
   .legend {{ display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; padding: 0.75rem 1rem; }}
   .legend span {{ font-size: 0.75rem; display: flex; align-items: center; gap: 0.35rem; }}
   .dot {{ width: 10px; height: 10px; border-radius: 50%; display: inline-block; }}
+  .diff-card {{
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem 1.25rem; margin-bottom: 2rem;
+  }}
+  .diff-card h3 {{ font-size: 0.85rem; color: var(--muted); margin-bottom: 0.5rem; }}
+  .diff-card .added {{ color: #00c8b4; }}
+  .diff-card .removed {{ color: #ef4444; }}
+  .profile-badge {{
+    display: inline-block; background: rgba(0,200,180,0.15); color: var(--teal);
+    padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.8rem; margin-left: 0.5rem;
+  }}
   footer {{
     margin-top: 3rem;
     padding-top: 1rem;
@@ -184,8 +214,11 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
 <body>
 <header>
   <h1>SURFACE</h1>
-  <p class="meta">Target: <strong>{target}</strong> &nbsp;·&nbsp; Mode: {mode} &nbsp;·&nbsp; {ts} &nbsp;·&nbsp; v{version}</p>
+  <p class="meta">Target: <strong>{target}</strong> &nbsp;·&nbsp; Mode: {mode}
+  <span class="profile-badge">{profile}</span> &nbsp;·&nbsp; {ts} &nbsp;·&nbsp; v{version}</p>
 </header>
+
+{diff_html}
 
 <div class="risk-card">
   <div>
