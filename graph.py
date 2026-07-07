@@ -139,3 +139,8 @@ def build_graph(target: str, sections: dict[str, str]) -> EntityGraph:
 
 def graph_summary(graph: EntityGraph) -> str:
     return graph.summary()
+
+
+def export_formats() -> list[str]:
+    """Supported standalone graph export formats."""
+    return ["json", "mermaid", "graphml"]

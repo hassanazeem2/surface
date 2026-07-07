@@ -23,11 +23,14 @@ SURFACE is my opinionated wrapper around that API. It:
 
 It's a modular Python project — `surface/` package, `graph.py`, `report_html.py`, SQLite history. No Docker required.
 
-**v2.1 highlights:**
-- **`org` mode** — domain recon + sweep of 13 common corporate email prefixes
-- **`watch` mode** — continuous monitoring with automatic diff alerts
-- **`history` / `diff`** — SQLite scan history, compare any two past scans
-- **`--profile quick|standard|deep`** — control scan depth and speed
+**v2.2 highlights:** ([CHANGELOG.md](CHANGELOG.md))
+- **`triage` mode** — batch-scan and rank targets by risk score
+- **`export` command** — dump scan history to CSV or JSON
+- **`version` command** — version info + dependency check
+- **Risk recommendations** — actionable remediation hints after every scan
+- **`--export-graph`** — save correlation graph as Mermaid, GraphML, or JSON
+- **`--parallel N`** — concurrent batch/triage scans
+- **Config file** — defaults in `~/.surface/config.json`
 
 ---
 
@@ -223,6 +226,45 @@ python surface.py domain example.com --profile quick
 python surface.py map company.com --profile deep
 ```
 
+### `triage` — rank targets by risk (v2.2)
+
+Batch-scan a file and get a sorted table — highest risk first. Good for prioritizing a bug bounty scope or client asset list.
+
+```bash
+python surface.py triage examples/targets.txt --profile quick
+python surface.py triage targets.txt --parallel 3 --save --outdir ./reports/
+```
+
+### `export` — history dump (v2.2)
+
+Export everything in your SQLite history to CSV or JSON for spreadsheets or SIEM ingestion.
+
+```bash
+python surface.py export --format csv --output scans.csv
+python surface.py export --format json --target example.com
+```
+
+### Config file (v2.2)
+
+Copy `examples/config.json` to `~/.surface/config.json` to set defaults:
+
+```json
+{
+  "profile": "standard",
+  "outdir": "./reports",
+  "auto_save": true
+}
+```
+
+### Graph export (v2.2)
+
+Save the correlation graph separately for Gephi, Mermaid Live, or custom tooling:
+
+```bash
+python surface.py map example.com --export-graph mermaid --save
+python surface.py domain example.com --graph --export-graph graphml
+```
+
 ---
 
 ## Install
@@ -354,7 +396,7 @@ Saved JSON reports now include the full risk object (`score`, `grade`, `findings
 
 ## How it's structured
 
-Everything lives in `surface.py`:
+Everything lives in the `surface/` package:
 
 ```
 surface/
@@ -363,14 +405,18 @@ surface/
 ├── profiles.py      quick / standard / deep profiles
 ├── history.py       SQLite store + diff engine
 ├── watch.py         continuous monitoring loop
+├── triage.py        batch ranking by risk score
+├── export.py        history + graph export
+├── config.py        ~/.surface/config.json loader
 ├── report.py        JSON / Markdown export
-├── risk.py          additive risk scoring
+├── risk.py          scoring + recommendations
 ├── targets.py       target detection + email extraction
 └── ui.py            terminal colors + output helpers
 
 graph.py             OpenOSINT extractors → EntityGraph
 report_html.py       self-contained D3 HTML reports
 surface.py           backward-compatible entry point
+CHANGELOG.md         version history
 ```
 
 OpenOSINT's async tool functions do the heavy lifting. SURFACE just decides which ones to call, in what order, and how to present the output.
@@ -433,4 +479,4 @@ Don't use this on targets you don't have permission to investigate. The author i
 
 - Built by [Hassan Azeem](https://hazeem.org) · [GitHub](https://github.com/hassanazeem2)
 - Powered by [OpenOSINT](https://github.com/OpenOSINT/OpenOSINT)
-- v2.1.0
+- v2.2.0 · [Changelog](CHANGELOG.md)

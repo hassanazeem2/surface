@@ -1,4 +1,4 @@
-"""Continuous monitoring — re-scan on interval and diff against previous."""
+"""Continuous monitoring — re-scan on interval and diff against previous (v2.2)."""
 
 from __future__ import annotations
 

@@ -43,9 +43,9 @@ async def enrich_ip(ip: str, report: Report, risk: RiskScore, profile: ScanProfi
         result_block(shodan)
         report.add(key, shodan)
         if "vulnerabilit" in shodan.lower() and "[+]" in shodan:
-            risk.add(25, f"Shodan reports vulnerabilities on {ip}")
+            risk.add(25, f"Shodan reports vulnerabilities on {ip}", "shodan")
         if "open ports" in shodan.lower() and len(shodan) > 200:
-            risk.add(10, f"Multiple open ports exposed on {ip}")
+            risk.add(10, f"Multiple open ports exposed on {ip}", "shodan")
     elif profile.shodan:
         skip_api("Shodan scan", "SHODAN_API_KEY", "https://account.shodan.io/")
 
@@ -60,7 +60,7 @@ async def enrich_ip(ip: str, report: Report, risk: RiskScore, profile: ScanProfi
                     import re
                     nums = re.findall(r"\d+", line)
                     if nums and int(nums[0]) >= 50:
-                        risk.add(20, f"High abuse confidence score on {ip}")
+                        risk.add(20, f"High abuse confidence score on {ip}", "abuse")
     elif profile.abuseipdb:
         skip_api("AbuseIPDB check", "ABUSEIPDB_API_KEY", "https://www.abuseipdb.com/account/api")
 
@@ -78,9 +78,9 @@ async def scan_domain_surface(domain: str, report: Report, risk: RiskScore, prof
     report.add("dns", dns)
 
     if "misconfiguration" in dns.lower() or "missing" in dns.lower():
-        risk.add(20, "DNS email security misconfiguration detected (SPF/DMARC/DKIM)")
-    if "+all" in dns:
-        risk.add(15, "Permissive SPF policy (+all)")
+        risk.add(20, "DNS email security misconfiguration detected (SPF/DMARC/DKIM)", "dmarc")
+    if "+all" in dns or "~all" in dns:
+        risk.add(15, "Permissive SPF policy detected", "spf")
 
     if profile.subdomains:
         subs = await run_timed("Subdomain enumeration (Sublist3r)", run_domain_osint(domain))
@@ -88,9 +88,9 @@ async def scan_domain_surface(domain: str, report: Report, risk: RiskScore, prof
         report.add("subdomains", subs)
         sub_count = subs.count("[+]")
         if sub_count > 10:
-            risk.add(15, f"Large subdomain footprint ({sub_count} found)")
+            risk.add(15, f"Large subdomain footprint ({sub_count} found)", "subdomain")
         elif sub_count > 3:
-            risk.add(8, f"Multiple subdomains discovered ({sub_count})")
+            risk.add(8, f"Multiple subdomains discovered ({sub_count})", "subdomain")
 
     try:
         ip = socket.gethostbyname(domain)
@@ -117,9 +117,9 @@ async def scan_email_surface(email: str, report: Report, risk: RiskScore, profil
         report.add("email_accounts", accounts)
         account_count = accounts.count("[+]")
         if account_count > 15:
-            risk.add(20, f"High account footprint ({account_count} services)")
+            risk.add(20, f"High account footprint ({account_count} services)", "holehe")
         elif account_count > 5:
-            risk.add(10, f"Moderate account footprint ({account_count} services)")
+            risk.add(10, f"Moderate account footprint ({account_count} services)", "holehe")
 
     if profile.hibp and os.environ.get("HIBP_API_KEY"):
         breaches = await run_timed("Data breach check (HaveIBeenPwned)", run_breach_osint(email))
@@ -127,9 +127,9 @@ async def scan_email_surface(email: str, report: Report, risk: RiskScore, profil
         report.add("breaches", breaches)
         breach_count = breaches.count("[+]")
         if breach_count > 3:
-            risk.add(30, f"Found in {breach_count} known data breaches")
+            risk.add(30, f"Found in {breach_count} known data breaches", "breach")
         elif breach_count > 0:
-            risk.add(15, f"Found in {breach_count} data breach(es)")
+            risk.add(15, f"Found in {breach_count} data breach(es)", "breach")
     elif profile.hibp:
         skip_api("breach check", "HIBP_API_KEY", "https://haveibeenpwned.com/API/Key")
 
@@ -138,7 +138,7 @@ async def scan_email_surface(email: str, report: Report, risk: RiskScore, profil
         result_block(pastes)
         report.add("pastes", pastes)
         if pastes.count("[+]") > 0:
-            risk.add(20, f"Email appears in {pastes.count('[+]')} paste dump(s)")
+            risk.add(20, f"Email appears in {pastes.count('[+]')} paste dump(s)", "paste")
 
     if profile.dorks:
         dorks = await run_timed("Generating Google dork URLs", run_dork_osint(email))
@@ -165,7 +165,7 @@ async def scan_username_surface(username: str, report: Report, risk: RiskScore, 
         result_block(gh)
         report.add("github", gh)
         if "email" in gh.lower() and "[+]" in gh:
-            risk.add(10, "GitHub exposes associated email address(es)")
+            risk.add(10, "GitHub exposes associated email address(es)", "github")
 
     if profile.pastes:
         pastes = await run_timed("Paste dump search", run_paste_osint(username))

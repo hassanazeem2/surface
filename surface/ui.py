@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from surface import __version__ as VERSION
 
+GITHUB_URL = "https://github.com/hassanazeem2/surface"
+
 
 class C:
     RED = "\033[38;2;220;60;60m"
@@ -56,7 +58,7 @@ BANNER = f"""
   ╚════██║██║   ██║██╔══██╗██╔══╝  ██╔══██║██║     ██╔══╝
   ███████║╚██████╔╝██║  ██║██║     ██║  ██║╚██████╗███████╗
   ╚══════╝ ╚═════╝ ╚═╝  ╚═╝╚═╝     ╚═╝  ╚═╝ ╚═════╝╚══════╝
-{C.RESET}{C.DIM}  Attack Surface Intelligence Tool  ·  github.com/hassanazeem2
+{C.RESET}{C.DIM}  Attack Surface Intelligence Tool  ·  {GITHUB_URL}
   Powered by OpenOSINT  ·  v{VERSION}{C.RESET}
 """
 

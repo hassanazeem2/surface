@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SURFACE — backward-compatible entry point. Run: python surface.py domain example.com"""
+"""SURFACE v2.2 — Attack Surface Intelligence Tool by hassanazeem2."""
 import asyncio
 from surface.cli import main
 

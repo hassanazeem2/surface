@@ -62,6 +62,14 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
     for f in risk.get("findings", []):
         findings_html += f"<li>{_esc(f)}</li>"
 
+    recs_html = ""
+    for i, rec in enumerate(risk.get("recommendations", []), 1):
+        recs_html += f"<li>{_esc(rec)}</li>"
+    recs_block = (
+        f"<div class='recs-card'><h3>Recommendations</h3><ol>{recs_html}</ol></div>"
+        if recs_html else ""
+    )
+
     diff_html = ""
     if diff:
         diff_items = ""
@@ -201,6 +209,12 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
     display: inline-block; background: rgba(0,200,180,0.15); color: var(--teal);
     padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.8rem; margin-left: 0.5rem;
   }}
+  .recs-card {{
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem 1.25rem; margin-bottom: 2rem;
+  }}
+  .recs-card h3 {{ font-size: 0.85rem; color: var(--muted); margin-bottom: 0.5rem; }}
+  .recs-card ol {{ margin-left: 1.25rem; color: var(--muted); font-size: 0.85rem; }}
   footer {{
     margin-top: 3rem;
     padding-top: 1rem;
@@ -219,6 +233,8 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
 </header>
 
 {diff_html}
+
+{recs_block}
 
 <div class="risk-card">
   <div>

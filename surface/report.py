@@ -67,6 +67,11 @@ class Report:
         if self.data.get("risk"):
             r = self.data["risk"]
             lines += [f"**Risk:** {r['grade']} ({r['score']}/100+) — {r['summary']}", ""]
+            if r.get("recommendations"):
+                lines += ["**Recommendations:**"]
+                for i, rec in enumerate(r["recommendations"], 1):
+                    lines.append(f"{i}. {rec}")
+                lines.append("")
         if self.data.get("diff"):
             d = self.data["diff"]
             lines += [f"**Changes since last scan:** +{d.get('added', 0)} new, -{d.get('removed', 0)} gone", ""]

@@ -1,0 +1,8 @@
+{
+  "profile": "standard",
+  "outdir": "./reports",
+  "auto_save": true,
+  "auto_html": false,
+  "db_path": null,
+  "_comment": "Copy to ~/.surface/config.json to set defaults for all scans"
+}

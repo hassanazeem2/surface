@@ -62,7 +62,7 @@ PROFILES: dict[str, ScanProfile] = {
         abuseipdb=True,
         hibp=True,
         email_pivots=5,
-        description="Maximum coverage + extra email pivots + graph",
+        description="Maximum coverage + extra email pivots + graph + recommendations",
     ),
 }
 

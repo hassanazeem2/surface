@@ -1,3 +1,7 @@
+# local config (optional)
+.surface/
+!examples/config.json
+
 # scan output
 surface_*.json
 surface_*.md

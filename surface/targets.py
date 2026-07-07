@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 _IP_RE = re.compile(r"^(\d{1,3}\.){3}\d{1,3}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -13,6 +14,12 @@ ORG_EMAIL_PREFIXES = (
     "admin", "info", "contact", "support", "help", "sales",
     "hr", "security", "dev", "ops", "abuse", "webmaster", "postmaster",
 )
+
+
+def load_targets_file(path: str) -> list[str]:
+    """Read targets from a text file, skipping blanks and # comments."""
+    lines = Path(path).read_text().splitlines()
+    return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
 
 
 def detect_target_type(target: str) -> str:
