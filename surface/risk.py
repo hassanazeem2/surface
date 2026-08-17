@@ -22,11 +22,19 @@ class RiskScore:
     def __init__(self) -> None:
         self.score = 0
         self.findings: list[str] = []
+        self.contributions: list[dict[str, int | str | None]] = []
         self.recommendations: list[str] = []
 
     def add(self, points: int, reason: str, rec_key: str | None = None) -> None:
         self.score += points
         self.findings.append(f"  +{points:>3}  {reason}")
+        self.contributions.append(
+            {
+                "points": points,
+                "reason": reason,
+                "category": rec_key,
+            }
+        )
         if rec_key and rec_key in RECOMMENDATIONS:
             rec = RECOMMENDATIONS[rec_key]
             if rec not in self.recommendations:
@@ -70,5 +78,6 @@ class RiskScore:
             "level": level,
             "summary": summary,
             "findings": [f.strip() for f in self.findings],
+            "contributions": [dict(contribution) for contribution in self.contributions],
             "recommendations": self.recommendations,
         }
