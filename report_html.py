@@ -34,6 +34,53 @@ def _esc(text: str) -> str:
     return html.escape(str(text))
 
 
+def _render_risk_contributions(risk: dict) -> str:
+    contributions = []
+    for item in risk.get("contributions", []):
+        if not isinstance(item, dict):
+            continue
+        points = item.get("points")
+        if not isinstance(points, int) or isinstance(points, bool) or points <= 0:
+            continue
+        contributions.append(
+            {
+                "points": points,
+                "reason": item.get("reason", "Unspecified risk"),
+                "category": item.get("category") or "general",
+            }
+        )
+
+    if not contributions:
+        return ""
+
+    total = sum(item["points"] for item in contributions)
+    rows = []
+    for item in contributions:
+        percentage = item["points"] / total * 100
+        rows.append(
+            f"""<div class="contribution-row">
+  <div class="contribution-label">
+    <span>{_esc(item["reason"])}</span>
+    <span class="contribution-category">{_esc(item["category"])}</span>
+  </div>
+  <div class="contribution-value">+{item["points"]} <span>{percentage:.0f}%</span></div>
+  <div class="contribution-track" aria-hidden="true">
+    <div class="contribution-bar" style="width:{percentage:.2f}%"></div>
+  </div>
+</div>"""
+        )
+
+    return (
+        "<section class='contributions-card' aria-labelledby='risk-contributions-title'>"
+        "<div class='contributions-heading'>"
+        "<h2 id='risk-contributions-title'>Risk contribution</h2>"
+        f"<span>{total} total points</span>"
+        "</div>"
+        f"<div class='contributions-list'>{''.join(rows)}</div>"
+        "</section>"
+    )
+
+
 def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
     target = _esc(report_data.get("target", "unknown"))
     mode = _esc(report_data.get("mode", ""))
@@ -69,6 +116,7 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
         f"<div class='recs-card'><h3>Recommendations</h3><ol>{recs_html}</ol></div>"
         if recs_html else ""
     )
+    contributions_block = _render_risk_contributions(risk)
 
     diff_html = ""
     if diff:
@@ -144,6 +192,70 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
   .risk-note {{ color: var(--muted); }}
   .risk-findings {{ grid-column: 1 / -1; margin-top: 0.5rem; }}
   .risk-findings ul {{ margin-left: 1.25rem; color: var(--muted); font-size: 0.85rem; }}
+  .contributions-card {{
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 2rem;
+  }}
+  .contributions-heading {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }}
+  .contributions-heading h2 {{
+    color: var(--text);
+    font-size: 1rem;
+  }}
+  .contributions-heading span {{ color: var(--muted); font-size: 0.8rem; }}
+  .contributions-list {{ display: grid; gap: 0.9rem; }}
+  .contribution-row {{
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem 1rem;
+  }}
+  .contribution-label {{
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }}
+  .contribution-label > span:first-child {{
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }}
+  .contribution-category {{
+    flex: none;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.05rem 0.4rem;
+    font-size: 0.68rem;
+  }}
+  .contribution-value {{
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }}
+  .contribution-value span {{ color: var(--muted); font-weight: 400; margin-left: 0.25rem; }}
+  .contribution-track {{
+    grid-column: 1 / -1;
+    height: 7px;
+    overflow: hidden;
+    background: var(--border);
+    border-radius: 999px;
+  }}
+  .contribution-bar {{
+    height: 100%;
+    min-width: 2px;
+    background: var(--accent);
+    border-radius: inherit;
+  }}
   .grid {{ display: grid; grid-template-columns: 1fr; gap: 2rem; }}
   @media (min-width: 900px) {{ .grid {{ grid-template-columns: 1fr 1fr; }} }}
   .panel {{
@@ -248,6 +360,8 @@ def render_html(report_data: dict, graph_dict: dict, mermaid: str) -> str:
   </div>
   {"<div class='risk-findings'><ul>" + findings_html + "</ul></div>" if findings_html else ""}
 </div>
+
+{contributions_block}
 
 <div class="grid">
   <div class="panel">
